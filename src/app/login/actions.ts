@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getDb } from "@/db";
 import { signInAs, signOut, startSession } from "@/lib/auth";
+import { requirePasswordChange } from "@/lib/login/password";
 import { attemptPasswordLogin, clientIp, loginFailureMessage } from "@/lib/login/password-login";
 import { safeNext } from "@/lib/safe-next";
 
@@ -18,7 +19,7 @@ export async function passwordSignInAction(formData: FormData) {
     redirect(`/login?${q.toString()}`);
   }
   await startSession(r.user.id);
-  if (r.user.mustChangePassword) redirect(next !== "/" ? `/set-password?next=${encodeURIComponent(next)}` : "/set-password");
+  if (r.user.mustChangePassword && requirePasswordChange()) redirect(next !== "/" ? `/set-password?next=${encodeURIComponent(next)}` : "/set-password");
   redirect(next);
 }
 

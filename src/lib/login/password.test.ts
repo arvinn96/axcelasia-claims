@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { hashPassword, matchesStartingPassword, newPasswordProblem, startingPasswordSuffix, verifyPassword } from "./password";
+import { afterAll, describe, expect, it } from "vitest";
+import { hashPassword, matchesStartingPassword, newPasswordProblem, requirePasswordChange, startingPasswordSuffix, verifyPassword } from "./password";
+import { signInStatus } from "@/lib/admin/sign-in-status";
 import { firstNameOf, normaliseUsername, usernameFromName, usernameProblem } from "./username";
 import { createLimiter } from "./rate-limit";
 import { clientIp, loginFailureMessage, sessionState, withoutSecrets } from "./password-login";
@@ -101,8 +102,43 @@ describe("rate limiter", () => {
   });
 });
 
+describe("REQUIRE_PASSWORD_CHANGE switch", () => {
+  it("is off unless it is exactly true (any case, spaces ignored)", () => {
+    const old = process.env.REQUIRE_PASSWORD_CHANGE;
+    try {
+      delete process.env.REQUIRE_PASSWORD_CHANGE;
+      expect(requirePasswordChange()).toBe(false);
+      for (const v of ["", "false", "0", "yes", "1"]) {
+        process.env.REQUIRE_PASSWORD_CHANGE = v;
+        expect(requirePasswordChange(), v).toBe(false);
+      }
+      for (const v of ["true", "TRUE", " True "]) {
+        process.env.REQUIRE_PASSWORD_CHANGE = v;
+        expect(requirePasswordChange(), v).toBe(true);
+      }
+    } finally {
+      if (old === undefined) delete process.env.REQUIRE_PASSWORD_CHANGE;
+      else process.env.REQUIRE_PASSWORD_CHANGE = old;
+    }
+  });
+  it("admin badges: 'Starting password' either way, wording and 'Must change' depend on the switch", () => {
+    const u = { username: "ben", passwordHash: null as string | null, mustChangePassword: true, lockedUntil: null as Date | null };
+    expect(signInStatus(u, new Date(), false)).toMatchObject({ label: "Starting password", detail: expect.stringMatching(/Not forced/) });
+    expect(signInStatus(u, new Date(), true)).toMatchObject({ label: "Starting password", detail: expect.stringMatching(/must choose one/) });
+    const own = { ...u, passwordHash: "scrypt$x" };
+    expect(signInStatus(own, new Date(), false).label).toBe("Own password");
+    expect(signInStatus(own, new Date(), true).label).toBe("Must change");
+  });
+});
+
 describe("session rules", () => {
   const base = { active: true, mustChangePassword: false, sessionsValidAfter: null as Date | null };
+  const prev = process.env.REQUIRE_PASSWORD_CHANGE;
+  process.env.REQUIRE_PASSWORD_CHANGE = "true"; // pending only exists while the switch is on (see the switch tests above)
+  afterAll(() => {
+    if (prev === undefined) delete process.env.REQUIRE_PASSWORD_CHANGE;
+    else process.env.REQUIRE_PASSWORD_CHANGE = prev;
+  });
   it("ok / pending / invalid", () => {
     expect(sessionState(base, 1000)).toBe("ok");
     expect(sessionState({ ...base, mustChangePassword: true }, 1000)).toBe("pending");

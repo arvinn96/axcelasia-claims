@@ -7,6 +7,7 @@ import { delegations, offices, users } from "@/db/schema";
 import { requireAdmin } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { checkbox, done, fail, optDate, optId, optStr, parseForm, reqDate, reqInt, reqStr } from "@/lib/admin/common";
+import { requirePasswordChange } from "@/lib/login/password";
 import { resetPassword, unlockUser, withoutSecrets } from "@/lib/login/password-login";
 import { normaliseUsername, usernameFromName, usernameProblem } from "@/lib/login/username";
 
@@ -122,7 +123,7 @@ export async function saveUser(fd: FormData) {
   done(back, "User saved.");
 }
 
-/** Back to the starting password (username + company suffix); they must choose a new one at next sign-in. Signs them out everywhere. */
+/** Back to the starting password (username + company suffix); a new one must be chosen at next sign-in only when REQUIRE_PASSWORD_CHANGE=true. Signs them out everywhere. */
 export async function resetUserPassword(fd: FormData) {
   const admin = await requireAdmin();
   const v = parseForm(z.object({ id: reqInt("Person") }), fd, LIST);
@@ -133,7 +134,7 @@ export async function resetUserPassword(fd: FormData) {
   revalidatePath(LIST);
   revalidatePath(back);
   if (v.id === admin.id) done("/login", "Your password was reset. Sign in with your starting password.");
-  done(back, `Password reset. ${r.user.name} now signs in with their starting password (username ${r.user.username} + the company suffix) and must choose a new one.`);
+  done(back, `Password reset. ${r.user.name} now signs in with their starting password (username ${r.user.username} + the company suffix)${requirePasswordChange() ? " and must choose a new one" : ""}.`);
 }
 
 export async function unlockUserSignIn(fd: FormData) {

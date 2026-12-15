@@ -17,6 +17,7 @@ import {
   resetLoginLimiters,
   resetPassword,
   sessionState,
+  changeOwnPassword,
   setOwnPassword,
   unlockUser,
 } from "./password-login";
@@ -24,6 +25,21 @@ import {
 const SUFFIX = "#test-only-suffix";
 process.env.INITIAL_PASSWORD_SUFFIX = SUFFIX;
 delete process.env.PASSWORD_LOGIN;
+// The suites below that say "forced change" run with the switch ON; the "switch off" suites at the end turn it off with withSwitch().
+process.env.REQUIRE_PASSWORD_CHANGE = "true";
+
+/** Run fn with REQUIRE_PASSWORD_CHANGE set to value (undefined = unset, the default), then put it back. */
+async function withSwitch<T>(value: string | undefined, fn: () => Promise<T>): Promise<T> {
+  const old = process.env.REQUIRE_PASSWORD_CHANGE;
+  if (value === undefined) delete process.env.REQUIRE_PASSWORD_CHANGE;
+  else process.env.REQUIRE_PASSWORD_CHANGE = value;
+  try {
+    return await fn();
+  } finally {
+    if (old === undefined) delete process.env.REQUIRE_PASSWORD_CHANGE;
+    else process.env.REQUIRE_PASSWORD_CHANGE = old;
+  }
+}
 
 let db: DB;
 const byName = async (username: string) => (await db.select().from(schema.users).where(eq(schema.users.username, username)))[0];
@@ -68,7 +84,7 @@ describe("usernames", () => {
   });
 });
 
-describe("sign-in with the starting password, then forced change", () => {
+describe("REQUIRE_PASSWORD_CHANGE=true: sign-in with the starting password, then forced change", () => {
   it("accepts username + suffix (username is case-insensitive) and flags a forced change", async () => {
     const r = await login("  Aina ", "aina" + SUFFIX);
     expect(r.ok).toBe(true);
@@ -191,5 +207,109 @@ describe("administrator reset and switched-off people", () => {
     } finally {
       delete process.env.PASSWORD_LOGIN;
     }
+  });
+});
+
+describe("REQUIRE_PASSWORD_CHANGE unset (default): the starting password is the real password", () => {
+  it("signs straight in with username + suffix, never pending, and keeps working on every sign-in", async () => {
+    await withSwitch(undefined, async () => {
+      const admin = await byName("aina");
+      const mei = await byName("mei");
+      expect((await resetPassword(db, admin.id, mei.id)).ok).toBe(true);
+      for (let i = 0; i < 3; i++) {
+        const r = await login("Mei", "mei" + SUFFIX);
+        expect(r.ok).toBe(true);
+        if (!r.ok) return;
+        expect(r.usedStartingPassword).toBe(true);
+        expect(r.user.mustChangePassword).toBe(false);
+        expect(sessionState(r.user, Date.now())).toBe("ok");
+      }
+      const after = await byName("mei");
+      expect(after.passwordHash).toBeNull(); // still on the starting password
+      expect(await login("mei", "mei")).toEqual({ ok: false, reason: "invalid" }); // wrong passwords are still refused
+    });
+  });
+  it("a leftover must-change flag in the database is ignored while the switch is off, and honoured when it is on", async () => {
+    const base = { active: true, mustChangePassword: true, sessionsValidAfter: null as Date | null };
+    await withSwitch(undefined, async () => expect(sessionState(base, 1000)).toBe("ok"));
+    await withSwitch("false", async () => expect(sessionState(base, 1000)).toBe("ok"));
+    await withSwitch("true", async () => expect(sessionState(base, 1000)).toBe("pending"));
+  });
+  it("a person flagged earlier is signed straight in once the switch is off", async () => {
+    const samuel = await byName("samuel");
+    await db.update(schema.users).set({ passwordHash: null, mustChangePassword: true }).where(eq(schema.users.id, samuel.id));
+    await withSwitch(undefined, async () => {
+      const r = await login("samuel", "samuel" + SUFFIX);
+      expect(r.ok && !r.user.mustChangePassword && sessionState(r.user, Date.now()) === "ok").toBe(true);
+    });
+  });
+  it("administrator reset goes back to the starting password, ends sessions, unlocks, and does NOT force a change", async () => {
+    await withSwitch(undefined, async () => {
+      const admin = await byName("aina");
+      const ben = await byName("ben");
+      expect((await login("ben", "ben" + SUFFIX)).ok).toBe(true);
+      expect((await changeOwnPassword(db, ben.id, "ben" + SUFFIX, "ben picked this", "ben picked this")).ok).toBe(true);
+      const issued = Date.now() - 5;
+      await new Promise((r) => setTimeout(r, 10));
+      expect((await resetPassword(db, admin.id, ben.id)).ok).toBe(true);
+      const after = await byName("ben");
+      expect(after.passwordHash).toBeNull();
+      expect(after.mustChangePassword).toBe(false);
+      expect(sessionState(after, issued)).toBe("invalid");
+      expect(await login("ben", "ben picked this")).toEqual({ ok: false, reason: "invalid" });
+      const again = await login("ben", "ben" + SUFFIX);
+      expect(again.ok && !again.user.mustChangePassword).toBe(true);
+      const audits = await db.select().from(schema.auditLog).where(and(eq(schema.auditLog.entityId, ben.id), eq(schema.auditLog.action, "password_reset")));
+      expect(JSON.stringify(audits[audits.length - 1].after)).toContain('"mustChange":false');
+    });
+  });
+  it("the same reset with the switch ON forces a change", async () => {
+    await withSwitch("true", async () => {
+      const admin = await byName("aina");
+      const mei = await byName("mei");
+      expect((await resetPassword(db, admin.id, mei.id)).ok).toBe(true);
+      expect((await byName("mei")).mustChangePassword).toBe(true);
+      const r = await login("mei", "mei" + SUFFIX);
+      expect(r.ok && sessionState(r.user, Date.now()) === "pending").toBe(true);
+    });
+    await withSwitch(undefined, async () => {
+      expect((await resetPassword(db, (await byName("aina")).id, (await byName("mei")).id)).ok).toBe(true); // leave mei on the plain starting password
+    });
+  });
+});
+
+describe("voluntary change of password (not forced)", () => {
+  it("needs the current password, validates the new one, and double-submit saves only once", async () => {
+    await withSwitch(undefined, async () => {
+      const chandra = await byName("chandra");
+      await db.update(schema.users).set({ passwordHash: null, mustChangePassword: false, failedLogins: 0, lockedUntil: null }).where(eq(schema.users.id, chandra.id));
+      expect(await changeOwnPassword(db, chandra.id, "", "a new passphrase", "a new passphrase")).toMatchObject({ ok: false, reason: "invalid" });
+      expect(await changeOwnPassword(db, chandra.id, "wrong", "a new passphrase", "a new passphrase")).toMatchObject({ ok: false, reason: "invalid", message: expect.stringMatching(/current password/) });
+      expect(await changeOwnPassword(db, chandra.id, "chandra" + SUFFIX, "a new passphrase", "different one 11")).toMatchObject({ ok: false, reason: "invalid", message: expect.stringMatching(/do not match/) });
+      expect(await changeOwnPassword(db, chandra.id, "chandra" + SUFFIX, "chandra" + SUFFIX, "chandra" + SUFFIX)).toMatchObject({ ok: false, reason: "invalid" });
+      expect((await byName("chandra")).passwordHash).toBeNull(); // nothing saved by the failures
+      const [a, b] = await Promise.all([
+        changeOwnPassword(db, chandra.id, "chandra" + SUFFIX, "a new passphrase", "a new passphrase"),
+        changeOwnPassword(db, chandra.id, "chandra" + SUFFIX, "a new passphrase", "a new passphrase"),
+      ]);
+      expect([a.ok, b.ok].filter(Boolean).length).toBe(1);
+      const after = await byName("chandra");
+      expect(after.passwordHash?.startsWith("scrypt$")).toBe(true);
+      expect(after.mustChangePassword).toBe(false);
+      expect(await login("chandra", "chandra" + SUFFIX)).toEqual({ ok: false, reason: "invalid" });
+      expect((await login("chandra", "a new passphrase")).ok).toBe(true);
+      // second change: current password is now the own password
+      expect((await changeOwnPassword(db, chandra.id, "a new passphrase", "and another one", "and another one")).ok).toBe(true);
+      expect(await changeOwnPassword(db, chandra.id, "a new passphrase", "x another one 2", "x another one 2")).toMatchObject({ ok: false, reason: "invalid" });
+      const audits = await db.select().from(schema.auditLog).where(and(eq(schema.auditLog.entityId, chandra.id), eq(schema.auditLog.action, "password_changed")));
+      expect(audits.length).toBe(2);
+      expect(JSON.stringify(audits)).not.toMatch(/scrypt|passphrase|another one/);
+    });
+  });
+  it("is refused for an inactive person", async () => {
+    const dina = await byName("dina");
+    await db.update(schema.users).set({ active: false }).where(eq(schema.users.id, dina.id));
+    expect(await changeOwnPassword(db, dina.id, "dina" + SUFFIX, "a new passphrase", "a new passphrase")).toMatchObject({ ok: false, reason: "invalid" });
+    await db.update(schema.users).set({ active: true }).where(eq(schema.users.id, dina.id));
   });
 });

@@ -65,6 +65,15 @@ export function startingPasswordSuffix(): string | null {
   return s && s.length > 0 ? s : null;
 }
 
+/**
+ * REQUIRE_PASSWORD_CHANGE=true makes everyone replace their starting password at first sign-in (and after an administrator reset).
+ * Unset or anything else (the default): the starting password is the real password and nobody is forced to change it;
+ * people can still change it voluntarily from the user menu.
+ */
+export function requirePasswordChange(): boolean {
+  return (process.env.REQUIRE_PASSWORD_CHANGE ?? "").trim().toLowerCase() === "true";
+}
+
 function sameText(a: string, b: string): boolean {
   const ha = crypto.createHash("sha256").update(a).digest();
   const hb = crypto.createHash("sha256").update(b).digest();

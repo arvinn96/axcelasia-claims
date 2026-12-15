@@ -1,8 +1,8 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { users, type User } from "@/db/schema";
 import { audit } from "@/lib/audit";
-import { burnPasswordCheck, hashPassword, matchesStartingPassword, newPasswordProblem, startingPasswordSuffix, verifyPassword } from "./password";
+import { burnPasswordCheck, hashPassword, matchesStartingPassword, newPasswordProblem, requirePasswordChange, startingPasswordSuffix, verifyPassword } from "./password";
 import { createLimiter } from "./rate-limit";
 import { normaliseUsername } from "./username";
 
@@ -140,7 +140,8 @@ export async function attemptPasswordLogin(
 
   const [after] = await db
     .update(users)
-    .set({ failedLogins: 0, lockedUntil: null, ...(usedStartingPassword ? { mustChangePassword: true } : {}) })
+    // Forced change only when REQUIRE_PASSWORD_CHANGE=true; otherwise the starting password is simply the password.
+    .set({ failedLogins: 0, lockedUntil: null, ...(usedStartingPassword ? { mustChangePassword: requirePasswordChange() } : {}) })
     .where(and(eq(users.id, u.id), eq(users.active, true)))
     .returning();
   if (!after) {
@@ -152,11 +153,14 @@ export async function attemptPasswordLogin(
   return { ok: true, user: after, usedStartingPassword };
 }
 
-/** Is a session (issued at issuedMs) still good for this person? "pending" = must choose a new password first. */
+/**
+ * Is a session (issued at issuedMs) still good for this person? "pending" = must choose a new password first.
+ * Only possible while REQUIRE_PASSWORD_CHANGE=true; with the switch off a leftover flag in the database is ignored.
+ */
 export function sessionState(u: Pick<User, "active" | "mustChangePassword" | "sessionsValidAfter"> | undefined | null, issuedMs: number): "ok" | "pending" | "invalid" {
   if (!u || !u.active) return "invalid";
   if (u.sessionsValidAfter && issuedMs < u.sessionsValidAfter.getTime()) return "invalid";
-  return u.mustChangePassword ? "pending" : "ok";
+  return u.mustChangePassword && requirePasswordChange() ? "pending" : "ok";
 }
 
 export type SetPasswordResult = { ok: true } | { ok: false; reason: "not_needed" | "invalid"; message: string };
@@ -187,18 +191,53 @@ export async function setOwnPassword(db: DB, userId: number, password: string, c
   return { ok: true };
 }
 
-/** Administrator: back to the starting password, must choose a new one at next sign-in; signs the person out everywhere and unlocks. */
+/**
+ * A signed-in person changes their password by choice (not forced). Needs their current password (their starting password
+ * counts while they have not chosen one). Ends their other sessions. Safe to double-submit: only one write can match.
+ */
+export async function changeOwnPassword(db: DB, userId: number, current: string, password: string, confirm: string, now: Date = new Date()): Promise<SetPasswordResult> {
+  const [u] = await db.select().from(users).where(eq(users.id, userId));
+  if (!u || !u.active) return { ok: false, reason: "invalid", message: "Your account is not active." };
+  const suffix = startingPasswordSuffix();
+  let currentOk = false;
+  if (current.length > 0) {
+    if (u.passwordHash) currentOk = await verifyPassword(current, u.passwordHash);
+    else if (suffix && u.username) currentOk = matchesStartingPassword(u.username, current, suffix);
+    else console.warn(`[auth] Change-password for user ${userId}: no own password yet and INITIAL_PASSWORD_SUFFIX is not set, so the current password cannot be checked.`);
+  }
+  if (!currentOk) {
+    console.warn(`[auth] Change-password refused for user ${userId}: current password was wrong or empty.`);
+    return { ok: false, reason: "invalid", message: "Your current password is not correct." };
+  }
+  const problem = newPasswordProblem(password, confirm, u.username ?? "", suffix);
+  if (problem) return { ok: false, reason: "invalid", message: problem };
+  const hash = await hashPassword(password);
+  const same = u.passwordHash ? eq(users.passwordHash, u.passwordHash) : isNull(users.passwordHash);
+  const [row] = await db
+    .update(users)
+    .set({ passwordHash: hash, mustChangePassword: false, passwordChangedAt: now, sessionsValidAfter: now, failedLogins: 0, lockedUntil: null })
+    .where(and(eq(users.id, userId), eq(users.active, true), same))
+    .returning({ id: users.id });
+  if (!row) {
+    console.info(`[auth] Change-password for user ${userId} not applied: the password changed meanwhile (double-submit or another session).`);
+    return { ok: false, reason: "not_needed", message: "Your password was just changed. If that was not you, ask an administrator to reset it." };
+  }
+  await audit(db, userId, "user", userId, "password_changed", undefined, { at: now, voluntary: true });
+  return { ok: true };
+}
+
+/** Administrator: back to the starting password (a new one must be chosen at next sign-in only when REQUIRE_PASSWORD_CHANGE=true); signs the person out everywhere and unlocks. */
 export async function resetPassword(db: DB, adminId: number, userId: number, now: Date = new Date()): Promise<{ ok: true; user: User } | { ok: false; message: string }> {
   const [before] = await db.select().from(users).where(eq(users.id, userId));
   if (!before) return { ok: false, message: "Person not found." };
   if (!before.username) return { ok: false, message: "Give this person a username first, then reset their password." };
   const [after] = await db
     .update(users)
-    .set({ passwordHash: null, mustChangePassword: true, sessionsValidAfter: now, failedLogins: 0, lockedUntil: null })
+    .set({ passwordHash: null, mustChangePassword: requirePasswordChange(), sessionsValidAfter: now, failedLogins: 0, lockedUntil: null })
     .where(eq(users.id, userId))
     .returning();
   if (!after) return { ok: false, message: "Person not found." };
-  await audit(db, adminId, "user", userId, "password_reset", { ownPassword: !!before.passwordHash, locked: !!before.lockedUntil }, { startingPassword: true, mustChange: true });
+  await audit(db, adminId, "user", userId, "password_reset", { ownPassword: !!before.passwordHash, locked: !!before.lockedUntil }, { startingPassword: true, mustChange: requirePasswordChange() });
   return { ok: true, user: after };
 }
 

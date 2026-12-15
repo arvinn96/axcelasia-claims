@@ -8,7 +8,7 @@ import { requireAdmin } from "@/lib/auth";
 import { fmtDate, today } from "@/lib/dates";
 import { Badge, Button, ButtonRow, Card, Field, KeyValues, Notice, PageHeader, Select, Table, Td } from "@/components/ui";
 import { signInStatus } from "@/lib/admin/sign-in-status";
-import { startingPasswordSuffix } from "@/lib/login/password";
+import { requirePasswordChange, startingPasswordSuffix } from "@/lib/login/password";
 import { passwordLoginEnabled } from "@/lib/login/password-login";
 import { ConfirmButton } from "../../_components/ConfirmButton";
 import { DateInput } from "@/components/DateInput";
@@ -22,6 +22,7 @@ function SignInCard({ user, isSelf }: { user: typeof users.$inferSelect; isSelf:
   const s = signInStatus(user);
   const locked = s.label === "Locked";
   const suffixSet = startingPasswordSuffix() !== null;
+  const forced = requirePasswordChange();
   return (
     <Card
       title="Sign-in"
@@ -41,8 +42,8 @@ function SignInCard({ user, isSelf }: { user: typeof users.$inferSelect; isSelf:
               disabled={!user.username}
               message={
                 isSelf
-                  ? "Reset your own password? You will be signed out now and must sign in with your starting password, then choose a new one."
-                  : `Reset ${user.name}'s password? They go back to their starting password (username + the company suffix), are signed out everywhere and must choose a new password when they next sign in.`
+                  ? `Reset your own password? You will be signed out now and must sign in with your starting password${forced ? ", then choose a new one" : ""}.`
+                  : `Reset ${user.name}'s password? They go back to their starting password (username + the company suffix), are signed out everywhere${forced ? " and must choose a new password when they next sign in" : ""}.`
               }
             >
               Reset password

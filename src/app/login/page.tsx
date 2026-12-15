@@ -5,6 +5,7 @@ import { users } from "@/db/schema";
 import { devLoginEnabled } from "@/lib/auth";
 import { entraConfigured } from "@/lib/microsoft/config";
 import { passwordLoginEnabled } from "@/lib/login/password-login";
+import { requirePasswordChange } from "@/lib/login/password";
 import { getOrganisation, logoUrl } from "@/lib/organisation";
 import { AuthCard } from "@/components/AuthCard";
 import { Badge, Button, Field, Input, Notice } from "@/components/ui";
@@ -135,7 +136,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             Sign in
           </Button>
           <p className="text-center text-xs leading-relaxed text-slate-500">
-            First time here? Use the starting password your administrator gave you. You will choose your own password straight after.
+            {requirePasswordChange() ? "First time here? Use the starting password your administrator gave you. You will choose your own password straight after." : "Use the username and password your administrator gave you."}
             <br />
             Forgot your password? Ask an administrator to reset it.
           </p>
