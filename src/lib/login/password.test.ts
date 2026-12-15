@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hashPassword, matchesStartingPassword, newPasswordProblem, startingPasswordSuffix, verifyPassword } from "./password";
-import { normaliseUsername, usernameFromName, usernameProblem } from "./username";
+import { firstNameOf, normaliseUsername, usernameFromName, usernameProblem } from "./username";
 import { createLimiter } from "./rate-limit";
 import { clientIp, loginFailureMessage, sessionState, withoutSecrets } from "./password-login";
 
@@ -23,9 +23,9 @@ describe("password hashing", () => {
 
 describe("starting password", () => {
   it("is username + suffix, compared exactly", () => {
-    expect(matchesStartingPassword("aina.abdullah", "aina.abdullah#S3cret", "#S3cret")).toBe(true);
-    expect(matchesStartingPassword("aina.abdullah", "aina.abdullah#s3cret", "#S3cret")).toBe(false);
-    expect(matchesStartingPassword("aina.abdullah", "aina.abdullah", "#S3cret")).toBe(false);
+    expect(matchesStartingPassword("aina", "aina#S3cret", "#S3cret")).toBe(true);
+    expect(matchesStartingPassword("aina", "aina#s3cret", "#S3cret")).toBe(false);
+    expect(matchesStartingPassword("aina", "aina", "#S3cret")).toBe(false);
   });
   it("has no default suffix in code", () => {
     const old = process.env.INITIAL_PASSWORD_SUFFIX;
@@ -48,17 +48,43 @@ describe("starting password", () => {
 
 describe("usernames", () => {
   it("normalises and validates", () => {
-    expect(normaliseUsername("  Aina.Abdullah ")).toBe("aina.abdullah");
-    expect(usernameProblem("aina.abdullah")).toBeNull();
+    expect(normaliseUsername("  Aina ")).toBe("aina");
+    expect(usernameProblem("aina")).toBeNull();
     expect(usernameProblem("a")).toMatch(/at least 2/);
     expect(usernameProblem("aina abdullah")).toMatch(/Use only/);
     expect(usernameProblem(".aina")).toMatch(/Use only/);
   });
-  it("builds a default from the name (same rule as the migration backfill)", () => {
-    expect(usernameFromName("Aina Abdullah")).toBe("aina.abdullah");
-    expect(usernameFromName("Mei Ling Chan")).toBe("mei.ling.chan");
-    expect(usernameFromName("O'Brien, Pat")).toBe("o.brien.pat");
-    expect(usernameFromName("李明", 12)).toBe("user12");
+  it("default username is the first name, lowercase", () => {
+    expect(usernameFromName("Aina Abdullah")).toBe("aina");
+    expect(usernameFromName("Farid Hassan")).toBe("farid");
+    expect(usernameFromName("Mei Ling Chan")).toBe("mei");
+    expect(usernameFromName("  AISYAH   Rahman ")).toBe("aisyah");
+    expect(usernameFromName("Mary-Jane Lee")).toBe("mary-jane");
+    expect(usernameFromName("Zoe")).toBe("zoe");
+    expect(firstNameOf("D'Souza Ravi")).toBe("dsouza");
+    expect(usernameProblem(usernameFromName("Aina Abdullah"))).toBeNull();
+  });
+  it("on a clash the later person gets the surname letter, then a number", () => {
+    const taken = new Set<string>();
+    const make = (n: string) => {
+      const u = usernameFromName(n, taken);
+      taken.add(u);
+      return u;
+    };
+    expect(make("Aina Abdullah")).toBe("aina");
+    expect(make("Aina Rahman")).toBe("aina.r");
+    expect(make("Aina Ramli")).toBe("aina.r2");
+    expect(make("Aina Ramli")).toBe("aina.r3");
+    expect(make("Zoe")).toBe("zoe");
+    expect(make("Zoe")).toBe("zoe2"); // no surname to use
+    expect(make("J Smith")).toBe("j.s"); // a 1-letter first name is too short on its own
+    expect(make("J")).toBe("j2");
+  });
+  it("a name with no usable letters falls back to user, user2, ...", () => {
+    const taken = new Set<string>();
+    expect(usernameFromName("李明", taken)).toBe("user");
+    taken.add("user");
+    expect(usernameFromName("王", taken)).toBe("user2");
   });
 });
 

@@ -8,7 +8,7 @@ import { requireAdmin } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { checkbox, done, fail, optDate, optId, optStr, parseForm, reqDate, reqInt, reqStr } from "@/lib/admin/common";
 import { resetPassword, unlockUser, withoutSecrets } from "@/lib/login/password-login";
-import { normaliseUsername, usernameProblem } from "@/lib/login/username";
+import { normaliseUsername, usernameFromName, usernameProblem } from "@/lib/login/username";
 
 /** Postgres unique-constraint error (another request saved the same username/email first). */
 function uniqueViolation(e: unknown): string | null {
@@ -23,8 +23,9 @@ const LIST = "/admin/users";
 const userSchema = z.object({
   id: optId,
   employeeNo: optStr,
+  // Blank is allowed here; a new person then gets their first name as username (below). Editing someone needs one.
   username: z.preprocess(normaliseUsername, z.string()).superRefine((v, ctx) => {
-    const p = v === "" ? "Username is required" : usernameProblem(v);
+    const p = v === "" ? null : usernameProblem(v);
     if (p) ctx.addIssue({ code: "custom", message: p });
   }),
   email: optStr.refine((v) => v === null || z.email().safeParse(v).success, "Enter a valid email address"),
@@ -51,7 +52,8 @@ export async function saveUser(fd: FormData) {
     const dup = await db.select({ id: users.id }).from(users).where(v.id ? and(eq(users.email, email), ne(users.id, v.id)) : eq(users.email, email));
     if (dup.length) fail(back, `The email ${email} is already used by another user.`);
   }
-  const dupName = await db.select({ id: users.id }).from(users).where(v.id ? and(eq(users.username, v.username), ne(users.id, v.id)) : eq(users.username, v.username));
+  if (v.id && !v.username) fail(back, "Username is required.");
+  const dupName = v.username ? await db.select({ id: users.id }).from(users).where(v.id ? and(eq(users.username, v.username), ne(users.id, v.id)) : eq(users.username, v.username)) : [];
   if (dupName.length) fail(back, `The username ${v.username} is already used by another person.`);
   if (v.id && v.reportsToId === v.id) fail(back, "A person cannot report to themselves.");
   if (v.reportsToId) {
@@ -70,6 +72,7 @@ export async function saveUser(fd: FormData) {
     if (!o) fail(back, "Office not found.");
   }
   if (v.id === admin.id && (!v.isAdmin || !v.active)) fail(back, "You cannot remove your own administrator access or deactivate yourself.");
+  const autoUsername = !v.username; // new person with the username left blank: first name, see usernameFromName()
   const values = {
     employeeNo: v.employeeNo, username: v.username, email, name: v.name, title: v.title, grade: v.grade, isAdmin: v.isAdmin, isFinance: v.isFinance, isPayroll: v.isPayroll,
     reportsToId: v.reportsToId, baseOfficeId: v.baseOfficeId, homeAddress: v.homeAddress, active: v.active,
@@ -81,10 +84,23 @@ export async function saveUser(fd: FormData) {
   };
   if (!v.id) {
     let row: typeof users.$inferSelect | undefined;
-    try {
-      [row] = await db.insert(users).values(values).returning();
-    } catch (e) {
-      clash(e);
+    // With a generated username two admins creating the same first name at once can pick the same one; the unique index
+    // stops the second insert, so look again and retry (a few times) instead of failing.
+    for (let attempt = 1; attempt <= 4 && !row; attempt++) {
+      if (autoUsername) {
+        const rows = await db.select({ username: users.username }).from(users);
+        values.username = usernameFromName(v.name, new Set(rows.flatMap((r) => (r.username ? [r.username] : []))));
+      }
+      try {
+        [row] = await db.insert(users).values(values).returning();
+      } catch (e) {
+        if (autoUsername && attempt < 4 && uniqueViolation(e)?.includes("username")) {
+          console.warn(`[users] Generated username "${values.username}" was taken by a concurrent save (attempt ${attempt}); trying the next free one.`);
+          continue;
+        }
+        v.username = values.username;
+        clash(e);
+      }
     }
     if (!row) fail(back, "The person could not be saved. Please try again.");
     await audit(db, admin.id, "user", row.id, "create", undefined, withoutSecrets(row));

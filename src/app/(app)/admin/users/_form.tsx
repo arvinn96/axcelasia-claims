@@ -19,8 +19,8 @@ export function UserForm({ user, people, offices }: { user?: User; people: Array
         <FormSection title="Profile" description="How the person appears in the system. They sign in with their username; the email is only needed for Microsoft sign-in and email notifications.">
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Name" required><Input name="name" required defaultValue={user?.name ?? ""} /></Field>
-            <Field label="Username" required hint="Lowercase letters, numbers and dots, e.g. aina.abdullah. Their starting password is this username followed by the company suffix, so changing it changes the starting password too.">
-              <Input name="username" required defaultValue={user?.username ?? ""} placeholder="e.g. aina.abdullah" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+            <Field label="Username" required={!!user} hint={`Usually their first name, e.g. aina (capitals do not matter when signing in). ${user ? "" : "Leave blank to use their first name; if someone already has it, the surname's first letter is added (aina.r). "}Their starting password is this username followed by the company suffix, so changing it changes the starting password too.`}>
+              <Input name="username" required={!!user} defaultValue={user?.username ?? ""} placeholder="e.g. aina" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
             </Field>
             <Field label="Email" hint="Optional. Needed for Microsoft sign-in and email notifications. Must be unique."><Input name="email" type="email" defaultValue={user?.email ?? ""} placeholder="name@axcelasia.com" /></Field>
             <Field label="Title"><Input name="title" defaultValue={user?.title ?? ""} placeholder="e.g. Senior Consultant" /></Field>

@@ -126,7 +126,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <form action={passwordSignInAction} className={ms ? "space-y-4" : "mt-6 space-y-4"}>
           <input type="hidden" name="next" value={next} />
           <Field label="Username">
-            <Input name="username" required autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoFocus placeholder="e.g. aina.abdullah" className="h-10" />
+            <Input name="username" required autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoFocus placeholder="e.g. aina" className="h-10" />
           </Field>
           <Field label="Password">
             <Input name="password" type="password" required autoComplete="current-password" className="h-10" />

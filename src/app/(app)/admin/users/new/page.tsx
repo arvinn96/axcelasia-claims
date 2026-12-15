@@ -13,7 +13,7 @@ export default async function NewUserPage({ searchParams }: { searchParams: Prom
   const offs = await db.select({ id: offices.id, name: offices.name }).from(offices).orderBy(offices.name);
   return (
     <>
-      <PageHeader back={{ href: "/admin/users", label: "Back to people" }} title="New person" subtitle="They sign in with their company Microsoft 365 email." />
+      <PageHeader back={{ href: "/admin/users", label: "Back to people" }} title="New person" subtitle="They sign in with a username (their first name unless you change it) and password, or with Microsoft 365 once that is switched on." />
       <Flash error={sp.error} ok={sp.ok} />
       <UserForm people={people} offices={offs} />
     </>

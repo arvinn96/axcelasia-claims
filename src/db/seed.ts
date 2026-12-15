@@ -27,8 +27,14 @@ export async function seedIfEmpty(db: DB) {
     .returning();
 
   // ----------------------------------------------------------------- users
-  // Usernames follow usernameFromName ("Aina Abdullah" -> aina.abdullah). Starting password = username + INITIAL_PASSWORD_SUFFIX.
-  const mk = (v: Partial<typeof s.users.$inferInsert> & { email: string; name: string }) => ({ baseOfficeId: office.id, username: usernameFromName(v.name), ...v });
+  // Usernames are first names, see usernameFromName ("Aina Abdullah" -> aina, "Farid Hassan" -> farid; a clash gets the
+  // surname letter, e.g. aina.r). Starting password = username + INITIAL_PASSWORD_SUFFIX.
+  const takenUsernames = new Set<string>();
+  const mk = (v: Partial<typeof s.users.$inferInsert> & { email: string; name: string }) => {
+    const username = usernameFromName(v.name, takenUsernames);
+    takenUsernames.add(username);
+    return { baseOfficeId: office.id, username, ...v };
+  };
   const [admin, finance, dina] = await db
     .insert(s.users)
     .values([
