@@ -58,6 +58,8 @@ Without these keys everything still works: staff pick categories themselves and 
 *Alternative for receipts only:* Google Cloud Document AI (Expense Parser) can be used instead of Gemini by setting `GOOGLE_CLOUD_PROJECT`, `DOCAI_LOCATION`, `DOCAI_EXPENSE_PROCESSOR_ID` and a service account in `.env.local`. Most firms will not need this.
 
 ## Hosting on Railway (later)
+**Going live with username + password sign-in? Follow the checklist in [docs/DEPLOYING-LOGIN.md](docs/DEPLOYING-LOGIN.md)** (variables, migration, smoke test, rollback).
+
 1. Create a Railway project from this folder (it has a `Dockerfile`), and add a **Postgres** database to the project.
 2. Add a **volume** mounted at `/data`. Receipts, policy documents, PDF packs and journal files are kept there; without a volume they are lost every time the app is redeployed.
 3. Set these variables: `DATABASE_URL` (from the Postgres service), `SESSION_SECRET` (a long random string), `APP_URL` (the live address), `STORAGE_DIR=/data/storage`, `INITIAL_PASSWORD_SUFFIX` (secret part of the starting passwords, see **Signing in**), plus the Microsoft values above when ready. Leave `DEV_LOGIN` unset.
