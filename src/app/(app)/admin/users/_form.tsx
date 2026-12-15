@@ -16,10 +16,13 @@ export function UserForm({ user, people, offices }: { user?: User; people: Array
           </>
         }
       >
-        <FormSection title="Profile" description="How the person appears in the system. The email is what they sign in with.">
+        <FormSection title="Profile" description="How the person appears in the system. They sign in with their username; the email is only needed for Microsoft sign-in and email notifications.">
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Name" required><Input name="name" required defaultValue={user?.name ?? ""} /></Field>
-            <Field label="Email" required hint="Must be unique."><Input name="email" type="email" required defaultValue={user?.email ?? ""} placeholder="name@axcelasia.com" /></Field>
+            <Field label="Username" required hint="Lowercase letters, numbers and dots, e.g. aina.abdullah. Their starting password is this username followed by the company suffix, so changing it changes the starting password too.">
+              <Input name="username" required defaultValue={user?.username ?? ""} placeholder="e.g. aina.abdullah" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+            </Field>
+            <Field label="Email" hint="Optional. Needed for Microsoft sign-in and email notifications. Must be unique."><Input name="email" type="email" defaultValue={user?.email ?? ""} placeholder="name@axcelasia.com" /></Field>
             <Field label="Title"><Input name="title" defaultValue={user?.title ?? ""} placeholder="e.g. Senior Consultant" /></Field>
             <Field label="Employee number"><Input name="employeeNo" defaultValue={user?.employeeNo ?? ""} /></Field>
             <Field label="Grade" hint="Used by grade-based policy rules."><Input name="grade" defaultValue={user?.grade ?? ""} /></Field>

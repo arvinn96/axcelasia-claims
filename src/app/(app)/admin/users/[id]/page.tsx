@@ -1,21 +1,76 @@
 import { parseId } from "@/lib/finance/common";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
-import { Trash2 } from "lucide-react";
+import { Trash2, Unlock } from "lucide-react";
 import { getDb } from "@/db";
 import { delegations, offices, users } from "@/db/schema";
 import { requireAdmin } from "@/lib/auth";
 import { fmtDate, today } from "@/lib/dates";
-import { Badge, Button, Card, Field, PageHeader, Select, Table, Td } from "@/components/ui";
+import { Badge, Button, ButtonRow, Card, Field, KeyValues, Notice, PageHeader, Select, Table, Td } from "@/components/ui";
+import { signInStatus } from "@/lib/admin/sign-in-status";
+import { startingPasswordSuffix } from "@/lib/login/password";
+import { passwordLoginEnabled } from "@/lib/login/password-login";
+import { ConfirmButton } from "../../_components/ConfirmButton";
 import { DateInput } from "@/components/DateInput";
 import { IconConfirmButton } from "../../_components/IconConfirmButton";
 import { PersonCell } from "../../_components/Avatar";
 import { Flash } from "../../_components/Flash";
 import { UserForm } from "../_form";
-import { addDelegation, removeDelegation } from "../actions";
+import { addDelegation, removeDelegation, resetUserPassword, unlockUserSignIn } from "../actions";
+
+function SignInCard({ user, isSelf }: { user: typeof users.$inferSelect; isSelf: boolean }) {
+  const s = signInStatus(user);
+  const locked = s.label === "Locked";
+  const suffixSet = startingPasswordSuffix() !== null;
+  return (
+    <Card
+      title="Sign-in"
+      description="Username and password sign-in, used until Microsoft sign-in is switched on. Passwords are stored scrambled and are never shown, not even to administrators."
+      footer={
+        <ButtonRow>
+          {locked ? (
+            <form action={unlockUserSignIn}>
+              <input type="hidden" name="id" value={user.id} />
+              <Button type="submit" variant="secondary" icon={Unlock}>Unlock</Button>
+            </form>
+          ) : null}
+          <form action={resetUserPassword}>
+            <input type="hidden" name="id" value={user.id} />
+            <ConfirmButton
+              variant="danger-outline"
+              disabled={!user.username}
+              message={
+                isSelf
+                  ? "Reset your own password? You will be signed out now and must sign in with your starting password, then choose a new one."
+                  : `Reset ${user.name}'s password? They go back to their starting password (username + the company suffix), are signed out everywhere and must choose a new password when they next sign in.`
+              }
+            >
+              Reset password
+            </ConfirmButton>
+          </form>
+        </ButtonRow>
+      }
+    >
+      {!passwordLoginEnabled() ? <Notice tone="info">Password sign-in is switched off on this server (PASSWORD_LOGIN=false). People sign in with Microsoft.</Notice> : null}
+      {passwordLoginEnabled() && !suffixSet ? (
+        <Notice tone="warn" title="Starting passwords are switched off">
+          The server setting INITIAL_PASSWORD_SUFFIX is not set, so people who have not chosen their own password cannot sign in. Ask IT to set it (see README).
+        </Notice>
+      ) : null}
+      <KeyValues
+        cols={3}
+        items={[
+          { label: "Username", value: user.username ? <span className="font-mono">{user.username}</span> : <span className="text-slate-400">None yet</span> },
+          { label: "Password", value: <Badge color={s.color} dot>{s.label}</Badge>, hint: s.detail },
+          { label: "Last changed", value: user.passwordChangedAt ? fmtDate(user.passwordChangedAt.toISOString().slice(0, 10)) : <span className="text-slate-400">Never</span> },
+        ]}
+      />
+    </Card>
+  );
+}
 
 export default async function UserPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; ok?: string }> }) {
-  await requireAdmin();
+  const admin = await requireAdmin();
   const id = parseId((await params).id) ?? 0;
   const sp = await searchParams;
   if (!(id > 0)) notFound();
@@ -34,7 +89,8 @@ export default async function UserPage({ params, searchParams }: { params: Promi
         title={user.name}
         meta={
           <>
-            <span>{user.email}</span>
+            {user.username ? <span className="font-mono">{user.username}</span> : null}
+            {user.email ? <span>{user.email}</span> : null}
             <Badge color={user.active ? "green" : "gray"} dot>{user.active ? "Active" : "Inactive"}</Badge>
             {user.isAdmin ? <Badge color="purple">Admin</Badge> : null}
             {user.isFinance ? <Badge color="blue">Finance</Badge> : null}
@@ -44,6 +100,7 @@ export default async function UserPage({ params, searchParams }: { params: Promi
       />
       <Flash error={sp.error} ok={sp.ok} />
       <UserForm user={user} people={people} offices={offs} />
+      <SignInCard user={user} isSelf={user.id === admin.id} />
 
       <Card
         flush
