@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "export_batch_no_uq" ON "export_batches" USING btree ("batch_no");

@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens. Brand blue and red come from the Axcelasia logo (#0F75BD, #BF1E2E).
+ * Blue carries actions and selection; red is kept for the logo and for destructive actions.
+ */
+@theme {
+  --color-brand-50: #eef6fc;
+  --color-brand-100: #d7eaf8;
+  --color-brand-200: #b0d4f0;
+  --color-brand-300: #7db8e4;
+  --color-brand-500: #1a7ac2;
+  --color-brand-600: #0f68a8;
+  --color-brand-700: #0c5589;
+  --color-brand-800: #0b456f;
+  --color-brand-900: #0a3352;
+  --color-accent-600: #bf1e2e;
+  --color-canvas: #f5f7fa;
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.04), 0 1px 3px rgb(15 23 42 / 0.06);
+}
+
+body {
+  @apply bg-canvas text-slate-900 antialiased;
+  font-feature-settings: "tnum" 0;
+}
+
+/* Money and counts line up in columns. */
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Native date/number inputs: keep the same height as text inputs. */
+input[type="date"],
+input[type="number"] {
+  min-height: 2.25rem;
+}
+
+/* Visible keyboard focus everywhere, never on mouse click. */
+:focus-visible {
+  outline: 2px solid var(--color-brand-500);
+  outline-offset: 2px;
+}
+
+details > summary {
+  list-style: none;
+}
+details > summary::-webkit-details-marker {
+  display: none;
+}
