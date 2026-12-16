@@ -16,9 +16,9 @@ function go(kind: "ok" | "error", msg: string): never {
 }
 
 const FIELD: Record<IntegrationKey, { re: RegExp; bad: string }> = {
-  GEMINI_API_KEY: { re: /^[A-Za-z0-9_\-]{20,200}$/, bad: "That does not look like a Google API key (letters, numbers, dashes; at least 20 characters). Copy it again from Google AI Studio." },
+  GEMINI_API_KEY: { re: /^[A-Za-z0-9._\-]{20,200}$/, bad: "That does not look like a Google API key (letters, numbers, dots, dashes; at least 20 characters). Copy it again from Google AI Studio." },
   GEMINI_MODEL: { re: /^[A-Za-z0-9._\-]{3,80}$/, bad: "The model name can only contain letters, numbers, dots and dashes, e.g. gemini-3.6-flash." },
-  GOOGLE_MAPS_API_KEY: { re: /^[A-Za-z0-9_\-]{20,200}$/, bad: "That does not look like a Google API key. Copy it again from the Google Cloud console." },
+  GOOGLE_MAPS_API_KEY: { re: /^[A-Za-z0-9._\-]{20,200}$/, bad: "That does not look like a Google API key. Copy it again from the Google Cloud console." },
   ENTRA_ADMIN_GROUP_ID: { re: /^[0-9a-fA-F-]{36}$/, bad: "A Microsoft group object id looks like 1b2c3d4e-0000-1111-2222-333344445555." },
   ENTRA_FINANCE_GROUP_ID: { re: /^[0-9a-fA-F-]{36}$/, bad: "A Microsoft group object id looks like 1b2c3d4e-0000-1111-2222-333344445555." },
 };
