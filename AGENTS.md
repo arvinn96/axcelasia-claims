@@ -11,7 +11,7 @@ Read this file fully before writing code. The plan document is the product spec;
 - `npm run dev` (port 3000). The database is created and seeded on first request. `npm run db:reset` wipes it.
 - Set `CLAIMS_TODAY=2026-12-10` to pin "today" (sample data assumes this date).
 - `npx tsc --noEmit` must pass. `npm test` runs vitest (`src/**/*.test.ts`).
-- Sign in: open `/login` and pick a user. For curl testing send cookie `claims_session=$(node scripts/dev-token.mjs <userId>)` (sessions are signed; the old `claims_uid` cookie no longer works).
+- Sign in: open `/login` and use a username (first name, e.g. `aina`, `farid`; not case-sensitive) + starting password (username + `INITIAL_PASSWORD_SUFFIX` from `.env.local`; see README "Signing in"), or set `DEV_LOGIN=true` with `npm run dev` to get the sample-person picker. Starting passwords are the real passwords unless `REQUIRE_PASSWORD_CHANGE=true` (then first sign-in and admin reset force /set-password; otherwise /set-password is the optional "Change password" page). Login logic lives in `src/lib/login/`; `src/middleware.ts` blocks anonymous requests. For curl testing send cookie `claims_session=$(node scripts/dev-token.mjs <userId>)` (sessions are signed; the old `claims_uid` cookie no longer works).
   Seed users: 1 Aina (admin), 2 Farid (finance), 3 Dina (director, lead), 4 Samuel (senior manager), 5 Mei Ling (manager), 6 Aisyah, 7 Ben, 8 Chandra (consultants).
 
 ## Files you may NOT edit (owned by the architect)

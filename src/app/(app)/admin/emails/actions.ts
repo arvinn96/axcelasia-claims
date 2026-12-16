@@ -10,6 +10,10 @@ import { processOutbox } from "@/lib/microsoft/mailer";
 
 export async function sendTestEmail() {
   const user = await requireAdmin();
+  if (!user.email) {
+    console.info("[emails] Test email skipped: the signed-in administrator has no email address.");
+    redirect(`/admin/emails?done=${encodeURIComponent("You have no email address on your profile (Admin → People), so no test email was sent.")}`);
+  }
   const db = await getDb();
   await notify(db, user.id, "This is a test email from Axcelasia Claims. If you can read it, email notifications are working.", "/admin/emails");
   await audit(db, user.id, "email", null, "test");

@@ -1,12 +1,15 @@
 import { asc, eq } from "drizzle-orm";
-import { ChevronRight, FlaskConical } from "lucide-react";
+import { ChevronRight, FlaskConical, LogIn } from "lucide-react";
 import { getDb } from "@/db";
 import { users } from "@/db/schema";
 import { devLoginEnabled } from "@/lib/auth";
 import { entraConfigured } from "@/lib/microsoft/config";
+import { passwordLoginEnabled } from "@/lib/login/password-login";
+import { requirePasswordChange } from "@/lib/login/password";
 import { getOrganisation, logoUrl } from "@/lib/organisation";
-import { Badge, Notice } from "@/components/ui";
-import { signInAction } from "./actions";
+import { AuthCard } from "@/components/AuthCard";
+import { Badge, Button, Field, Input, Notice } from "@/components/ui";
+import { passwordSignInAction, signInAction } from "./actions";
 import { safeNext } from "@/lib/safe-next";
 
 function MicrosoftLogo() {
@@ -20,11 +23,15 @@ function MicrosoftLogo() {
   );
 }
 
-function MicrosoftButton({ next }: { next: string }) {
+function MicrosoftButton({ next, primary }: { next: string; primary: boolean }) {
   return (
     <a
       href={next !== "/" ? `/auth/microsoft?next=${encodeURIComponent(next)}` : "/auth/microsoft"}
-      className="flex h-11 w-full items-center justify-center gap-3 rounded-lg bg-brand-600 px-5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brand-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 active:bg-brand-800"
+      className={
+        primary
+          ? "flex h-11 w-full items-center justify-center gap-3 rounded-lg bg-brand-600 px-5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brand-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 active:bg-brand-800"
+          : "flex h-11 w-full items-center justify-center gap-3 rounded-lg border border-slate-300 bg-white px-5 text-sm font-semibold text-slate-800 shadow-sm transition-colors hover:border-slate-400 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
+      }
     >
       <span className="flex h-6 w-6 items-center justify-center rounded bg-white">
         <MicrosoftLogo />
@@ -39,57 +46,33 @@ const initials = (name: string) => {
   return ((p[0]?.[0] ?? "") + (p.length > 1 ? p[p.length - 1][0] : "")).toUpperCase();
 };
 
+/**
+ * Sign-in. Username + password (until Microsoft sign-in is set up; both can be on together, and
+ * PASSWORD_LOGIN=false leaves only Microsoft). The sample-person picker shows only for developers
+ * (DEV_LOGIN=true, never in a production build).
+ */
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string; next?: string }> }) {
   const { error, next: nextRaw } = await searchParams;
   const next = safeNext(nextRaw);
   const ms = entraConfigured();
+  const pw = passwordLoginEnabled();
   const dev = devLoginEnabled();
   const db = await getDb();
   const org = await getOrganisation(db);
   const all = dev ? await db.select().from(users).where(eq(users.active, true)).orderBy(asc(users.id)) : [];
   return (
-    <div className="min-h-screen bg-canvas px-4 py-10 sm:py-16">
-      <div className="mx-auto w-full max-w-[26rem]">
-        <main className="rounded-2xl border border-slate-200 bg-white p-6 shadow-card sm:p-8">
-          <div className="mb-7 flex items-center justify-between gap-4 border-b border-slate-100 pb-5">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={logoUrl(org)} alt={org.companyName} className="h-auto max-h-10 w-auto max-w-[10rem]" />
-            <span className="text-[13px] font-semibold text-slate-500">Expense claims</span>
-          </div>
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900">Sign in</h1>
-          <p className="mt-1 text-sm text-slate-500">Use your {org.companyName} Microsoft 365 account.</p>
-          {error ? (
-            <div className="-mb-4 mt-5">
-              <Notice tone="error">{error}</Notice>
-            </div>
-          ) : null}
-          <div className="mt-6">
-            {ms ? (
-              <MicrosoftButton next={next} />
-            ) : (
-              <>
-                <div aria-disabled="true" className="flex h-11 w-full cursor-not-allowed items-center justify-center gap-3 rounded-lg border border-slate-200 bg-slate-50 px-5 text-sm font-semibold text-slate-400">
-                  <span className="flex h-6 w-6 items-center justify-center rounded bg-white opacity-60">
-                    <MicrosoftLogo />
-                  </span>
-                  Sign in with Microsoft
-                </div>
-                <p className="mt-3 text-center text-xs leading-relaxed text-slate-500">
-                  Microsoft sign-in is not set up yet. An administrator adds the Microsoft 365 settings (see README) to switch it on.
-                </p>
-              </>
-            )}
-          </div>
-        </main>
-
-        {dev ? (
+    <AuthCard
+      logo={logoUrl(org)}
+      companyName={org.companyName}
+      below={
+        dev ? (
           <section className="mt-8" aria-labelledby="test-sign-in">
             <div className="mb-3 flex items-end justify-between gap-3 px-1">
               <div>
                 <h2 id="test-sign-in" className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
-                  <FlaskConical className="h-4 w-4 text-amber-600" aria-hidden="true" /> Test sign-in (sample data)
+                  <FlaskConical className="h-4 w-4 text-amber-600" aria-hidden="true" /> Developer sign-in (sample data)
                 </h2>
-                <p className="mt-0.5 text-xs text-slate-500">Sign in as a sample person. Switched off on the live system.</p>
+                <p className="mt-0.5 text-xs text-slate-500">Only shown when DEV_LOGIN=true in development. Never on the live system.</p>
               </div>
             </div>
             <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-card">
@@ -108,7 +91,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
                       </span>
                       {u.isAdmin ? <Badge color="purple">Admin</Badge> : null}
                       {u.isFinance ? <Badge color="blue">Finance</Badge> : null}
-                  {u.isPayroll ? <Badge color="green">Payroll</Badge> : null}
+                      {u.isPayroll ? <Badge color="green">Payroll</Badge> : null}
                       <ChevronRight className="h-4 w-4 shrink-0 text-slate-300 transition-colors group-hover:text-slate-500" aria-hidden="true" />
                     </button>
                   </form>
@@ -116,8 +99,53 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
               ))}
             </ul>
           </section>
-        ) : null}
-      </div>
-    </div>
+        ) : null
+      }
+    >
+      <h1 className="text-xl font-semibold tracking-tight text-slate-900">Sign in</h1>
+      <p className="mt-1 text-sm text-slate-500">
+        {pw ? `Use the username and password for your ${org.companyName} Claims account.` : `Use your ${org.companyName} Microsoft 365 account.`}
+      </p>
+      {error ? (
+        <div className="-mb-2 mt-5">
+          <Notice tone="error">{error}</Notice>
+        </div>
+      ) : null}
+
+      {ms ? (
+        <div className="mt-6">
+          <MicrosoftButton next={next} primary={!pw} />
+        </div>
+      ) : null}
+      {ms && pw ? (
+        <div className="my-5 flex items-center gap-3 text-xs text-slate-400" aria-hidden="true">
+          <span className="h-px flex-1 bg-slate-200" /> or use your username <span className="h-px flex-1 bg-slate-200" />
+        </div>
+      ) : null}
+
+      {pw ? (
+        <form action={passwordSignInAction} className={ms ? "space-y-4" : "mt-6 space-y-4"}>
+          <input type="hidden" name="next" value={next} />
+          <Field label="Username">
+            <Input name="username" required autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoFocus placeholder="e.g. aina" className="h-10" />
+          </Field>
+          <Field label="Password">
+            <Input name="password" type="password" required autoComplete="current-password" className="h-10" />
+          </Field>
+          <Button type="submit" size="lg" icon={LogIn} className="h-11 w-full">
+            Sign in
+          </Button>
+          <p className="text-center text-xs leading-relaxed text-slate-500">
+            {requirePasswordChange() ? "First time here? Use the starting password your administrator gave you. You will choose your own password straight after." : "Use the username and password your administrator gave you."}
+            <br />
+            Forgot your password? Ask an administrator to reset it.
+          </p>
+        </form>
+      ) : null}
+
+      {!ms && !pw ? (
+        <p className="mt-6 text-sm text-slate-600">No sign-in method is switched on. An administrator needs to set up Microsoft sign-in or turn password sign-in back on (see README).</p>
+      ) : null}
+    </AuthCard>
   );
 }

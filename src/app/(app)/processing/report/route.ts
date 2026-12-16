@@ -23,7 +23,7 @@ export async function GET() {
   const out: Array<Array<string | number>> = [["Employee no", "Staff member", "Email", "Claims", "Claim numbers", "Approved amount (RM)", "Latest approval (MYT)", "Generated at (MYT)"]];
   let grand = 0;
   for (const e of by.values()) {
-    out.push([e.u.employeeNo ?? "", e.u.name, e.u.email, e.nos.length, e.nos.join(" "), e.total.toFixed(2), reportTimestamp(e.lastApprovedAt), generatedAt]);
+    out.push([e.u.employeeNo ?? "", e.u.name, e.u.email ?? "", e.nos.length, e.nos.join(" "), e.total.toFixed(2), reportTimestamp(e.lastApprovedAt), generatedAt]);
     grand = round2(grand + e.total);
   }
   out.push(["", "Total", "", rows.length, "", grand.toFixed(2), "", generatedAt]);

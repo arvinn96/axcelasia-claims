@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { ChevronDown } from "lucide-react";
 import { Button, Field, Input, Select, cx } from "@/components/ui";
 
-export type TeamPerson = { id: number; name: string; email: string };
+export type TeamPerson = { id: number; name: string; email: string | null };
 
 export function InitialTeamFields({ people, roles }: { people: TeamPerson[]; roles: Record<string, string> }) {
   const inputId = useId();
@@ -18,7 +18,7 @@ export function InitialTeamFields({ people, roles }: { people: TeamPerson[]; rol
   const selectedIds = new Set(selected.map((person) => person.id));
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const matches = people.filter((person) => {
-    const searchable = `${person.name} ${person.email}`.toLowerCase();
+    const searchable = `${person.name} ${person.email ?? ""}`.toLowerCase();
     return !selectedIds.has(person.id) && words.every((word) => searchable.includes(word));
   });
   const active = matches[highlighted];

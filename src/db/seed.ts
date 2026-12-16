@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import type { DB } from "./index";
 import * as s from "./schema";
 import { SETTING_DEFAULTS } from "@/lib/settings";
+import { usernameFromName } from "@/lib/login/username";
 
 /**
  * Sample data so every screen has something to show on first start.
@@ -26,7 +27,14 @@ export async function seedIfEmpty(db: DB) {
     .returning();
 
   // ----------------------------------------------------------------- users
-  const mk = (v: Partial<typeof s.users.$inferInsert> & { email: string; name: string }) => ({ baseOfficeId: office.id, ...v });
+  // Usernames are first names, see usernameFromName ("Aina Abdullah" -> aina, "Farid Hassan" -> farid; a clash gets the
+  // surname letter, e.g. aina.r). Starting password = username + INITIAL_PASSWORD_SUFFIX.
+  const takenUsernames = new Set<string>();
+  const mk = (v: Partial<typeof s.users.$inferInsert> & { email: string; name: string }) => {
+    const username = usernameFromName(v.name, takenUsernames);
+    takenUsernames.add(username);
+    return { baseOfficeId: office.id, username, ...v };
+  };
   const [admin, finance, dina] = await db
     .insert(s.users)
     .values([

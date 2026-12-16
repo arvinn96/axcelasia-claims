@@ -78,7 +78,7 @@ export const users = pgTable(
   {
     id: serial("id").primaryKey(),
     employeeNo: varchar("employee_no", { length: 32 }),
-    email: text("email").notNull(),
+    email: text("email"), // optional: needed only for Microsoft sign-in and emails (many staff have none yet)
     name: text("name").notNull(),
     title: text("title"), // e.g. Director, Senior Manager, Consultant
     grade: varchar("grade", { length: 32 }), // used by grade-based policy rules
@@ -89,9 +89,17 @@ export const users = pgTable(
     baseOfficeId: integer("base_office_id"),
     homeAddress: text("home_address"), // used only for the toll route; never shown to approvers
     active: boolean("active").notNull().default(true),
+    // Username + password sign-in (until Microsoft sign-in is switched on). See src/lib/login/.
+    username: varchar("username", { length: 64 }), // always stored lowercase; unique
+    passwordHash: text("password_hash"), // scrypt hash; null = still on the starting password (username + INITIAL_PASSWORD_SUFFIX)
+    mustChangePassword: boolean("must_change_password").notNull().default(false), // set when signed in with the starting password or after an admin reset
+    passwordChangedAt: timestamp("password_changed_at", { withTimezone: true }),
+    sessionsValidAfter: timestamp("sessions_valid_after", { withTimezone: true }), // sessions issued before this are rejected (reset / password change)
+    failedLogins: integer("failed_logins").notNull().default(0),
+    lockedUntil: timestamp("locked_until", { withTimezone: true }),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex("users_email_uq").on(t.email)],
+  (t) => [uniqueIndex("users_email_uq").on(t.email), uniqueIndex("users_username_uq").on(t.username)],
 );
 
 export const clients = pgTable("clients", {

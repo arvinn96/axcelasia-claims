@@ -43,6 +43,13 @@
       "when": 1797179718860,
       "tag": "0005_payroll_and_job_codes",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797313596803,
+      "tag": "0006_username_password_login",
+      "breakpoints": true
     }
   ]
 }

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { and, eq, isNull, sql, inArray } from "drizzle-orm";
-import { Bell, LogOut } from "lucide-react";
+import { Bell, KeyRound, LogOut } from "lucide-react";
 import { getDb } from "@/db";
 import { attachments, jobCodeMembers, notifications, users, type User } from "@/db/schema";
 import { signOutAction } from "@/app/login/actions";
@@ -128,7 +128,11 @@ export async function AppShell({ user, children }: { user: User; children: React
                 <span className="block truncate text-xs text-slate-500">{user.title}</span>
               </span>
             </div>
-            <form action={signOutAction} className="ml-1">
+            <Link href="/set-password" className="ml-1 inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-900" aria-label="Change password" title="Change password">
+              <KeyRound className="h-4 w-4" aria-hidden="true" />
+              <span className="hidden lg:inline">Change password</span>
+            </Link>
+            <form action={signOutAction}>
               <button className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-900" aria-label="Sign out" title="Sign out">
                 <LogOut className="h-4 w-4" aria-hidden="true" />
                 <span className="hidden sm:inline">Sign out</span>

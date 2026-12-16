@@ -7,13 +7,29 @@ import { delegations, offices, users } from "@/db/schema";
 import { requireAdmin } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { checkbox, done, fail, optDate, optId, optStr, parseForm, reqDate, reqInt, reqStr } from "@/lib/admin/common";
+import { requirePasswordChange } from "@/lib/login/password";
+import { resetPassword, unlockUser, withoutSecrets } from "@/lib/login/password-login";
+import { normaliseUsername, usernameFromName, usernameProblem } from "@/lib/login/username";
+
+/** Postgres unique-constraint error (another request saved the same username/email first). */
+function uniqueViolation(e: unknown): string | null {
+  const err = e as { code?: string; constraint?: string; cause?: { code?: string; constraint?: string } };
+  const code = err?.code ?? err?.cause?.code;
+  if (code !== "23505") return null;
+  return err?.constraint ?? err?.cause?.constraint ?? "unique";
+}
 
 const LIST = "/admin/users";
 
 const userSchema = z.object({
   id: optId,
   employeeNo: optStr,
-  email: reqStr("Email").pipe(z.email("Enter a valid email address")),
+  // Blank is allowed here; a new person then gets their first name as username (below). Editing someone needs one.
+  username: z.preprocess(normaliseUsername, z.string()).superRefine((v, ctx) => {
+    const p = v === "" ? null : usernameProblem(v);
+    if (p) ctx.addIssue({ code: "custom", message: p });
+  }),
+  email: optStr.refine((v) => v === null || z.email().safeParse(v).success, "Enter a valid email address"),
   name: reqStr("Name"),
   title: optStr,
   grade: optStr,
@@ -32,9 +48,14 @@ export async function saveUser(fd: FormData) {
   const back = rawId ? `${LIST}/${rawId}` : `${LIST}/new`;
   const v = parseForm(userSchema, fd, back);
   const db = await getDb();
-  const email = v.email.toLowerCase();
-  const dup = await db.select({ id: users.id }).from(users).where(v.id ? and(eq(users.email, email), ne(users.id, v.id)) : eq(users.email, email));
-  if (dup.length) fail(back, `The email ${email} is already used by another user.`);
+  const email = v.email ? v.email.toLowerCase() : null;
+  if (email) {
+    const dup = await db.select({ id: users.id }).from(users).where(v.id ? and(eq(users.email, email), ne(users.id, v.id)) : eq(users.email, email));
+    if (dup.length) fail(back, `The email ${email} is already used by another user.`);
+  }
+  if (v.id && !v.username) fail(back, "Username is required.");
+  const dupName = v.username ? await db.select({ id: users.id }).from(users).where(v.id ? and(eq(users.username, v.username), ne(users.id, v.id)) : eq(users.username, v.username)) : [];
+  if (dupName.length) fail(back, `The username ${v.username} is already used by another person.`);
   if (v.id && v.reportsToId === v.id) fail(back, "A person cannot report to themselves.");
   if (v.reportsToId) {
     const [boss] = await db.select().from(users).where(eq(users.id, v.reportsToId));
@@ -52,23 +73,79 @@ export async function saveUser(fd: FormData) {
     if (!o) fail(back, "Office not found.");
   }
   if (v.id === admin.id && (!v.isAdmin || !v.active)) fail(back, "You cannot remove your own administrator access or deactivate yourself.");
+  const autoUsername = !v.username; // new person with the username left blank: first name, see usernameFromName()
   const values = {
-    employeeNo: v.employeeNo, email, name: v.name, title: v.title, grade: v.grade, isAdmin: v.isAdmin, isFinance: v.isFinance, isPayroll: v.isPayroll,
+    employeeNo: v.employeeNo, username: v.username, email, name: v.name, title: v.title, grade: v.grade, isAdmin: v.isAdmin, isFinance: v.isFinance, isPayroll: v.isPayroll,
     reportsToId: v.reportsToId, baseOfficeId: v.baseOfficeId, homeAddress: v.homeAddress, active: v.active,
   };
+  const clash = (e: unknown) => {
+    const c = uniqueViolation(e);
+    if (!c) throw e;
+    fail(back, c.includes("username") ? `The username ${v.username} is already used by another person.` : "That email or username is already used by another person.");
+  };
   if (!v.id) {
-    const [row] = await db.insert(users).values(values).returning();
-    await audit(db, admin.id, "user", row.id, "create", undefined, row);
+    let row: typeof users.$inferSelect | undefined;
+    // With a generated username two admins creating the same first name at once can pick the same one; the unique index
+    // stops the second insert, so look again and retry (a few times) instead of failing.
+    for (let attempt = 1; attempt <= 4 && !row; attempt++) {
+      if (autoUsername) {
+        const rows = await db.select({ username: users.username }).from(users);
+        values.username = usernameFromName(v.name, new Set(rows.flatMap((r) => (r.username ? [r.username] : []))));
+      }
+      try {
+        [row] = await db.insert(users).values(values).returning();
+      } catch (e) {
+        if (autoUsername && attempt < 4 && uniqueViolation(e)?.includes("username")) {
+          console.warn(`[users] Generated username "${values.username}" was taken by a concurrent save (attempt ${attempt}); trying the next free one.`);
+          continue;
+        }
+        v.username = values.username;
+        clash(e);
+      }
+    }
+    if (!row) fail(back, "The person could not be saved. Please try again.");
+    await audit(db, admin.id, "user", row.id, "create", undefined, withoutSecrets(row));
     revalidatePath(LIST);
     done(`${LIST}/${row.id}`, "User created.");
   }
   const [before] = await db.select().from(users).where(eq(users.id, v.id));
   if (!before) fail(LIST, "User not found.");
-  const [after] = await db.update(users).set(values).where(eq(users.id, v.id)).returning();
-  await audit(db, admin.id, "user", v.id, "update", before, after);
+  let after: typeof users.$inferSelect | undefined;
+  try {
+    [after] = await db.update(users).set(values).where(eq(users.id, v.id)).returning();
+  } catch (e) {
+    clash(e);
+  }
+  if (!after) fail(LIST, "User not found.");
+  await audit(db, admin.id, "user", v.id, "update", withoutSecrets(before), withoutSecrets(after));
   revalidatePath(LIST);
   revalidatePath(back);
   done(back, "User saved.");
+}
+
+/** Back to the starting password (username + company suffix); a new one must be chosen at next sign-in only when REQUIRE_PASSWORD_CHANGE=true. Signs them out everywhere. */
+export async function resetUserPassword(fd: FormData) {
+  const admin = await requireAdmin();
+  const v = parseForm(z.object({ id: reqInt("Person") }), fd, LIST);
+  const back = `${LIST}/${v.id}`;
+  const db = await getDb();
+  const r = await resetPassword(db, admin.id, v.id);
+  if (!r.ok) fail(back, r.message);
+  revalidatePath(LIST);
+  revalidatePath(back);
+  if (v.id === admin.id) done("/login", "Your password was reset. Sign in with your starting password.");
+  done(back, `Password reset. ${r.user.name} now signs in with their starting password (username ${r.user.username} + the company suffix)${requirePasswordChange() ? " and must choose a new one" : ""}.`);
+}
+
+export async function unlockUserSignIn(fd: FormData) {
+  const admin = await requireAdmin();
+  const v = parseForm(z.object({ id: reqInt("Person") }), fd, LIST);
+  const back = `${LIST}/${v.id}`;
+  const db = await getDb();
+  const r = await unlockUser(db, admin.id, v.id);
+  if (!r.ok) fail(back, r.message);
+  revalidatePath(back);
+  done(back, r.message);
 }
 
 export async function addDelegation(fd: FormData) {
